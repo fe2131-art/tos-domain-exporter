@@ -1,0 +1,216 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # Domain Exporter for
+    # Prometheus
+    # (caarlos0/domain_exporter),
+    # packaged unmodified from the
+    # upstream author's Docker Hub
+    # image caarlos0/domain_
+    # exporter, version-pinned to
+    # the v1.25.0 tag for amd64 and
+    # arm64 (verified from the
+    # Docker Hub API), not latest.
+    # The upstream README names
+    # this image, its OCI labels
+    # point at the upstream
+    # repository, and the binary
+    # reports version 1.25.0
+    # (verified live).
+    # Licence: MIT (upstream
+    # LICENSE bundled verbatim as
+    # upstream-LICENSE.txt);
+    # Prometheus is a trademark of
+    # its owner.
+    # It exports the expiration
+    # time of domains you list as
+    # Prometheus metrics
+    # (domain_expiry_days,
+    # domain_probe_success) at
+    # /metrics, in one container
+    # on this one port, and also
+    # answers on-demand
+    # /probe?target=<domain>
+    # queries. Expiry dates come
+    # from public RDAP servers
+    # over HTTPS with a WHOIS
+    # (TCP 43) fallback (see the
+    # disclosure below; verified
+    # live for example.com and
+    # google.com).
+    image: caarlos0/domain_exporter:v1.25.0
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # The TOS data folder is
+    # mounted at /data. On first
+    # start the wrapper seeds
+    # domains.yaml into it, mode
+    # 600, and never overwrites it
+    # afterwards. It starts EMPTY
+    # (no domains), so /metrics
+    # has no domain metrics until
+    # you edit domains.yaml in the
+    # app data folder with the NAS
+    # file manager, list your own
+    # domains (an example is in
+    # the seeded file), and
+    # restart the app. Keep the
+    # YAML valid: a malformed
+    # file makes the exporter
+    # exit with a config error in
+    # the container log. Privacy:
+    # anyone who can read the app
+    # data folder can read your
+    # domain list; keep the
+    # folder private. Deleting
+    # the app data folder deletes
+    # the configuration.
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/data
+    # HTTP port only (9222 inside
+    # the container, the
+    # exporter's own port) at
+    # <NAS>:18694: landing page at
+    # /, domain expiry metrics at
+    # /metrics, on-demand probe at
+    # /probe. There is NO
+    # authentication and the HTTP
+    # is unencrypted: anyone who
+    # can reach this port can read
+    # your domain expiry metrics
+    # and can use /probe to make
+    # this NAS query arbitrary
+    # domains (and a custom WHOIS
+    # host). Trusted LAN only,
+    # never expose it to the
+    # internet (see the .lang,
+    # disclosed in all 26
+    # languages). This is the only
+    # published port.
+    ports:
+      - "18694:9222"
+    # Only the timezone and a
+    # loopback proxy bypass are
+    # set. No credential is
+    # packaged; the domain list
+    # comes from domains.yaml in
+    # the data folder.
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - no_proxy=127.0.0.1,localhost
+    # user: "0:0" is DELIBERATE for
+    # the start wrapper only, same
+    # shape as Apache Exporter:
+    # the wrapper must seed
+    # domains.yaml into the TOS
+    # data folder and chown that
+    # folder to uid 65534, then it
+    # drops privileges with
+    # setpriv (present in the
+    # image, verified) and the
+    # exporter itself runs as the
+    # unprivileged nobody user
+    # uid/gid 65534. No privileged
+    # mode, host networking or
+    # device access is needed
+    # (9222 is above the
+    # privileged port range).
+    # This root-start reason is
+    # disclosed in the .lang in
+    # all 26 languages and in the
+    # submission Remarks.
+    user: "0:0"
+    # No fixed default credential
+    # protects this app and none
+    # can be generated: the
+    # exporter has no login and no
+    # basic-auth option at all
+    # (verified in the upstream
+    # source), so it runs WITHOUT
+    # authentication, disclosed
+    # strongly in all 26
+    # languages: trusted LAN only,
+    # never expose it to the
+    # internet. The seeded empty
+    # domain list is not a
+    # credential and queries
+    # nothing until you add your
+    # own domains.
+    # Third-party API disclosure:
+    # to find expiry dates the
+    # exporter sends the
+    # configured (or probed)
+    # domain names and the NAS
+    # source IP to public RDAP
+    # servers over HTTPS
+    # (discovered via the IANA
+    # RDAP bootstrap) and, as a
+    # fallback, to WHOIS servers
+    # over TCP port 43 (or a
+    # custom WHOIS host from
+    # domains.yaml or /probe).
+    # Outbound HTTPS and TCP 43
+    # must be allowed. Query
+    # errors log the domain name.
+    # It makes no other
+    # third-party API calls and
+    # sends no analytics or
+    # telemetry. This is disclosed
+    # in the .lang in all 26
+    # languages.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        mkdir -p /data
+        if [ ! -f /data/domains.yaml ]; then
+          cat > /data/domains.yaml <<'EOF'
+        # Domain Exporter configuration.
+        # List the domains whose expiration
+        # you want as Prometheus metrics at
+        # /metrics, then restart the app.
+        # Example:
+        # domains:
+        # - example.com
+        # - name: example.org
+        #   host: whois.example.net
+        # The optional host is a custom
+        # WHOIS server for that domain.
+        # WARNING: the exporter has NO
+        # authentication. Anyone who can
+        # reach the port can read /metrics
+        # and use /probe to query arbitrary
+        # domains. Trusted LAN only, never
+        # expose it to the internet.
+        domains: []
+        EOF
+          chmod 600 /data/domains.yaml
+        fi
+        chown -R 65534:65534 /data
+        exec setpriv --reuid=65534 --regid=65534 --clear-groups /usr/bin/domain_exporter --config=/data/domains.yaml --bind=:9222
+    # Healthcheck sends a plain
+    # HTTP request to the landing
+    # page with BusyBox nc
+    # (present in the image,
+    # verified) and requires an
+    # HTTP response line, so it
+    # passes when the exporter
+    # serves (200) and fails when
+    # nothing listens. It does not
+    # query any domain; probe
+    # results are reported by
+    # domain_probe_success in
+    # /metrics.
+    healthcheck:
+      test: ["CMD", "/bin/sh", "-c", "printf 'GET / HTTP/1.0\\r\\n\\r\\n' | nc -w 5 127.0.0.1 9222 | head -n 1 | grep -q '^HTTP/'"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+
+x-app-meta:
+  web:
+    port: 18694
+    protocol: http
