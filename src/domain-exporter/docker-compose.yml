@@ -99,28 +99,15 @@ services:
     environment:
       - TZ=${TZ:-Asia/Shanghai}
       - no_proxy=127.0.0.1,localhost
-    # user: "0:0" is DELIBERATE for
-    # the start wrapper only, same
-    # shape as Apache Exporter:
-    # the wrapper must seed
-    # domains.yaml into the TOS
-    # data folder and chown that
-    # folder to uid 65534, then it
-    # drops privileges with
-    # setpriv (present in the
-    # image, verified) and the
-    # exporter itself runs as the
-    # unprivileged nobody user
-    # uid/gid 65534. No privileged
-    # mode, host networking or
-    # device access is needed
-    # (9222 is above the
+    # Non-root: the container runs as the unprivileged nobody
+    # user uid/gid 65534. The start wrapper only seeds
+    # domains.yaml into the TOS data folder, which the
+    # installer already owns to this user, and runs the
+    # exporter as nobody with setpriv --keep-groups (present
+    # in the image, verified). No privileged mode, host
+    # networking or device access is needed (9222 is above the
     # privileged port range).
-    # This root-start reason is
-    # disclosed in the .lang in
-    # all 26 languages and in the
-    # submission Remarks.
-    user: "0:0"
+    user: "65534:65534"
     # No fixed default credential
     # protects this app and none
     # can be generated: the
@@ -189,7 +176,7 @@ services:
           chmod 600 /data/domains.yaml
         fi
         chown -R 65534:65534 /data
-        exec setpriv --reuid=65534 --regid=65534 --clear-groups /usr/bin/domain_exporter --config=/data/domains.yaml --bind=:9222
+        exec setpriv --reuid=65534 --regid=65534 --keep-groups /usr/bin/domain_exporter --config=/data/domains.yaml --bind=:9222
     # Healthcheck sends a plain
     # HTTP request to the landing
     # page with BusyBox nc
